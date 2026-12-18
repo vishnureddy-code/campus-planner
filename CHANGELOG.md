@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0 · 2026-12-19
+
+- Added a read-only `summary` command with upcoming minutes, task counts, next deadlines by course, and a separate overdue total.
+- The fictional demo now shows the workload summary before building its study schedule.
+
 ## 0.4.0 · 2026-12-16
 
 - Added `backup FILE` for a portable SQLite snapshot that preserves task IDs and completion status.

@@ -25,10 +25,12 @@ A sample day from the demo:
 ```bash
 python planner.py add --course OS --title "Paging lab" --due 2027-01-10 --minutes 90
 python planner.py add --course DSA --title "Arrays practice" --due 2027-01-10 --minutes 45
+python planner.py summary --today 2027-01-09 --days 2
 python planner.py schedule --today 2027-01-09 --days 2 --capacity 120
 python planner.py schedule --today 2027-01-09 --days 2 --capacity 120 --on 2027-01-09=0
 ```
 
+- **`summary`** shows unfinished workload by course, largest estimate first, with each course’s next due date. It covers today through the last day of the window (seven days by default). Overdue work is counted separately; completed tasks and later deadlines are excluded. It does not open the database for writing or create one if missing.
 - **`schedule`** suggests minutes per task, not calendar appointments. Earlier deadlines get priority. Work is moved to earlier days only as needed, and can split across days. `--on DATE=MINUTES` overrides capacity for one date; repeat it for more dates. Zero blocks a day. The defaults are seven days from today and 120 minutes/day.
 - **`plan`** keeps the original deadline-load view. For the example above, `plan --today 2027-01-09 --days 2 --capacity 120` shows Jan 10 as 15 minutes over capacity.
 - Already-overdue tasks stay on a separate list. The study schedule covers unfinished tasks **due within** its date range and never changes a deadline or marks a task done.
