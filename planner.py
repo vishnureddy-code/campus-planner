@@ -111,6 +111,51 @@ def plan(tasks, today, days, daily_capacity):
     return overdue, buckets
 
 
+def workload_summary(tasks, start, end):
+    """Summarize unfinished estimates due in an inclusive date range."""
+    overdue = (0, 0)
+    upcoming = (0, 0)
+    courses = {}
+    for task in tasks:
+        if task["done"]:
+            continue
+        due = date.fromisoformat(task["due"])
+        minutes = task["minutes"]
+        if due < start:
+            overdue = overdue[0] + 1, overdue[1] + minutes
+        elif due <= end:
+            upcoming = upcoming[0] + 1, upcoming[1] + minutes
+            course = task["course"]
+            count, total, next_due = courses.get(course, (0, 0, due))
+            courses[course] = count + 1, total + minutes, min(due, next_due)
+    ranked = sorted(courses.items(), key=lambda item: (-item[1][1], item[0].casefold(), item[0]))
+    return overdue, upcoming, ranked
+
+
+def show_summary(tasks, start, end):
+    overdue, upcoming, ranked = workload_summary(tasks, start, end)
+    print(f"Work due {start} through {end}: {upcoming[0]} task(s), {upcoming[1]} min")
+    print(f"Already overdue: {overdue[0]} task(s), {overdue[1]} min (not included above)")
+    if not ranked:
+        print("No unfinished deadlines in this window.")
+    for course, (count, total, next_due) in ranked:
+        print(f"  {course}: {count} task(s), {total} min | next due {next_due}")
+
+
+def read_summary_tasks(path, end):
+    """Read existing deadlines without creating or updating the database."""
+    path = path.expanduser().resolve()
+    if not path.exists():
+        return []
+    uri = path.as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        return db.execute(
+            "SELECT course, due, minutes, done FROM tasks WHERE done=0 AND due<=?",
+            (end.isoformat(),),
+        ).fetchall()
+
+
 def schedule(tasks, today, days, capacity, overrides=None):
     """Suggest work within capacity and on or before each deadline.
 
@@ -194,7 +239,8 @@ def demo():
         tasks = rows(db)
         start = date(2027, 1, 9)
         print("Campus Planner demo | fictional data\n")
-        print("With time on both days:")
+        show_summary(tasks, start, start + timedelta(days=1))
+        print("\nWith time on both days:")
         show_schedule(tasks, start, 2, 120)
         print("\nWith Jan 9 blocked:")
         show_schedule(tasks, start, 2, 120, {start: 0})
@@ -261,6 +307,9 @@ def parser():
     week.add_argument("--days", type=positive_int(90), default=7)
     week.add_argument("--capacity", type=positive_int(1440), default=120, help="available minutes per day")
     week.add_argument("--today", type=iso_date, default=date.today(), help="override today for reproducible examples")
+    summary = commands.add_parser("summary", help="see upcoming and overdue workload by course")
+    summary.add_argument("--days", type=positive_int(90), default=7)
+    summary.add_argument("--today", type=iso_date, default=date.today(), help="first date in the planning window")
     study = commands.add_parser("schedule", help="suggest study blocks before deadlines")
     study.add_argument("--days", type=positive_int(90), default=7)
     study.add_argument("--capacity", type=minutes_available, default=120, help="available minutes per day")
@@ -291,7 +340,7 @@ def main(argv=None):
         value is None for value in (args.course, args.title, args.due, args.minutes)
     ):
         cli.error("edit needs at least one of --course, --title, --due, or --minutes")
-    if args.command in ("plan", "schedule") and args.days - 1 > (date.max - args.today).days:
+    if args.command in ("plan", "schedule", "summary") and args.days - 1 > (date.max - args.today).days:
         cli.error("planning window extends past 9999-12-31")
     if args.command == "schedule":
         overrides = dict(args.on)
@@ -300,6 +349,10 @@ def main(argv=None):
         if any(not 0 <= (day - args.today).days < args.days for day in overrides):
             cli.error("--on dates must be within the planning window")
     try:
+        if args.command == "summary":
+            end = args.today + timedelta(days=args.days - 1)
+            show_summary(read_summary_tasks(args.db, end), args.today, end)
+            return 0
         with closing(open_db(args.db)) as db:
             if args.command == "add":
                 print(f"Added task #{add_task(db, args.course, args.title, args.due, args.minutes)}.")
