@@ -142,7 +142,7 @@ def show_summary(tasks, start, end):
         print(f"  {course}: {count} task(s), {total} min | next due {next_due}")
 
 
-def read_summary_tasks(path, end):
+def read_window_tasks(path, end):
     """Read existing deadlines without creating or updating the database."""
     path = path.expanduser().resolve()
     if not path.exists():
@@ -151,17 +151,18 @@ def read_summary_tasks(path, end):
     with closing(sqlite3.connect(uri, uri=True)) as db:
         db.row_factory = sqlite3.Row
         return db.execute(
-            "SELECT course, due, minutes, done FROM tasks WHERE done=0 AND due<=?",
+            "SELECT id, course, title, due, minutes, done FROM tasks WHERE done=0 AND due<=?",
             (end.isoformat(),),
         ).fetchall()
 
 
-def schedule(tasks, today, days, capacity, overrides=None):
+def schedule(tasks, today, days, capacity, overrides=None, weekdays=None):
     """Suggest work within capacity and on or before each deadline.
 
     Earlier deadlines get priority; ties use task ID. Assigning minutes as
     late as possible keeps earlier days free when a deadline can still be met.
-    No database changes are made.
+    Date-specific capacity overrides take precedence over weekday settings,
+    which take precedence over the default daily capacity. No database changes.
     """
     if days < 1 or capacity < 0:
         raise ValueError("use at least one day and non-negative capacity")
@@ -172,7 +173,11 @@ def schedule(tasks, today, days, capacity, overrides=None):
     if any(day < dates[0] or day > dates[-1] or minutes < 0
            for day, minutes in overrides.items()):
         raise ValueError("capacity overrides must be within the planning window")
-    limits = [overrides.get(day, capacity) for day in dates]
+    weekdays = weekdays or {}
+    if any(type(day) is not int or not 0 <= day < 7 or minutes < 0
+           for day, minutes in weekdays.items()):
+        raise ValueError("weekday capacities require weekday indices 0–6 and non-negative minutes")
+    limits = [overrides.get(day, weekdays.get(day.weekday(), capacity)) for day in dates]
     remaining = limits.copy()
     allocations = [[] for _ in dates]
     overdue, unplaced = [], []
@@ -212,8 +217,18 @@ def capacity_override(value):
     return iso_date(day), minutes_available(minutes)
 
 
-def show_schedule(tasks, today, days, capacity, overrides=None):
-    overdue, buckets, unplaced = schedule(tasks, today, days, capacity, overrides)
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def weekday_override(value):
+    name, sep, minutes = value.partition("=")
+    if not sep or name.lower() not in WEEKDAYS:
+        raise argparse.ArgumentTypeError("use MON=MINUTES through SUN=MINUTES")
+    return WEEKDAYS.index(name.lower()), minutes_available(minutes)
+
+
+def show_schedule(tasks, today, days, capacity, overrides=None, weekdays=None):
+    overdue, buckets, unplaced = schedule(tasks, today, days, capacity, overrides, weekdays)
     if overdue:
         print(f"Already overdue ({len(overdue)}):")
         for task in overdue:
@@ -316,6 +331,8 @@ def parser():
     study.add_argument("--today", type=iso_date, default=date.today(), help="first date in the planning window")
     study.add_argument("--on", action="append", type=capacity_override, default=[],
                        metavar="YYYY-MM-DD=MINUTES", help="override one date's capacity; repeat as needed")
+    study.add_argument("--weekday", action="append", type=weekday_override, default=[],
+                       metavar="MON=MINUTES", help="set recurring weekday capacity; repeat as needed")
     commands.add_parser("demo", help="try a fictional scenario without opening your database")
     commands.add_parser("export", help="write all tasks as CSV to standard output")
     backup = commands.add_parser("backup", help="save a separate SQLite snapshot")
@@ -343,6 +360,9 @@ def main(argv=None):
     if args.command in ("plan", "schedule", "summary") and args.days - 1 > (date.max - args.today).days:
         cli.error("planning window extends past 9999-12-31")
     if args.command == "schedule":
+        weekdays = dict(args.weekday)
+        if len(weekdays) != len(args.weekday):
+            cli.error("--weekday may only appear once for each weekday")
         overrides = dict(args.on)
         if len(overrides) != len(args.on):
             cli.error("--on may only appear once for each date")
@@ -351,7 +371,12 @@ def main(argv=None):
     try:
         if args.command == "summary":
             end = args.today + timedelta(days=args.days - 1)
-            show_summary(read_summary_tasks(args.db, end), args.today, end)
+            show_summary(read_window_tasks(args.db, end), args.today, end)
+            return 0
+        if args.command == "schedule":
+            end = args.today + timedelta(days=args.days - 1)
+            show_schedule(read_window_tasks(args.db, end), args.today, args.days,
+                          args.capacity, overrides, weekdays)
             return 0
         with closing(open_db(args.db)) as db:
             if args.command == "add":
@@ -381,8 +406,6 @@ def main(argv=None):
                     print(f"{day}  {total}/{args.capacity} min  ({len(work)} tasks){warning}")
                     for task in work:
                         print("  " + describe(task))
-            elif args.command == "schedule":
-                show_schedule(rows(db), args.today, args.days, args.capacity, overrides)
             else:
                 export_csv(rows(db, include_done=True), sys.stdout)
     except sqlite3.Error as exc:
