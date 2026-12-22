@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 · 2026-12-23
+
+- Added recurring weekday study capacity with date-specific exceptions to `schedule`.
+- Scheduling now reads existing tasks without creating or modifying the database.
+
 ## 0.5.0 · 2026-12-19
 
 - Added a read-only `summary` command with upcoming minutes, task counts, next deadlines by course, and a separate overdue total.

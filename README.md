@@ -31,9 +31,17 @@ python planner.py schedule --today 2027-01-09 --days 2 --capacity 120 --on 2027-
 ```
 
 - **`summary`** shows unfinished workload by course, largest estimate first, with each course’s next due date. It covers today through the last day of the window (seven days by default). Overdue work is counted separately; completed tasks and later deadlines are excluded. It does not open the database for writing or create one if missing.
-- **`schedule`** suggests minutes per task, not calendar appointments. Earlier deadlines get priority. Work is moved to earlier days only as needed, and can split across days. `--on DATE=MINUTES` overrides capacity for one date; repeat it for more dates. Zero blocks a day. The defaults are seven days from today and 120 minutes/day.
+- **`schedule`** suggests minutes per task, not calendar appointments. Earlier deadlines get priority. Work is moved to earlier days only as needed, and can split across days. `--on DATE=MINUTES` overrides capacity for one date; repeat it for more dates. Use `--weekday MON=60` or `--weekday SUN=0` to repeat capacity every week within the planning window. Date-specific `--on` values override weekday settings, which override the default. Zero blocks a day. The defaults are seven days from today and 120 minutes/day.
 - **`plan`** keeps the original deadline-load view. For the example above, `plan --today 2027-01-09 --days 2 --capacity 120` shows Jan 10 as 15 minutes over capacity.
-- Already-overdue tasks stay on a separate list. The study schedule covers unfinished tasks **due within** its date range and never changes a deadline or marks a task done.
+- Already-overdue tasks stay on a separate list. The study schedule covers unfinished tasks **due within** its date range and never changes a deadline, marks a task done, or creates a missing database.
+
+For example, set most days to 90 minutes, Saturdays to 180 minutes, Sundays to zero, and make Saturday Jan 16 an exception:
+
+```bash
+python planner.py schedule --today 2027-01-09 --days 14 --capacity 90 --weekday SAT=180 --weekday SUN=0 --on 2027-01-16=30
+```
+
+Weekday settings are per command, not stored in the database; week names are case-insensitive three-letter English abbreviations. Supply a setting only once per weekday.
 
 ```bash
 python planner.py list --course OS
