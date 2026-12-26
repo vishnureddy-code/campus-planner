@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 · 2026-12-27
+
+- Choose early study blocks with `schedule --strategy early`; the default late strategy is unchanged.
+- Export suggested study blocks, capacity, overdue tasks and shortfalls with `schedule --csv` without changing the database.
+- Expanded the fictional demo to compare both strategies.
+
 ## 0.6.0 · 2026-12-23
 
 - Added recurring weekday study capacity with date-specific exceptions to `schedule`.

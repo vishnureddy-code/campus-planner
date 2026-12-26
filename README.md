@@ -10,7 +10,7 @@ Requires Python 3.10 or newer. In the repo directory:
 python planner.py demo
 ```
 
-The fictional demo schedules 135 minutes of work due Jan 10. With a 120-minute daily budget, it moves 15 minutes to Jan 9. Block Jan 9 and it reports a 15-minute shortfall instead of scheduling it after the deadline. The demo never opens your personal database.
+The fictional demo schedules 135 minutes of work due Jan 10. With a 120-minute daily budget, it moves 15 minutes to Jan 9. Block Jan 9 and it reports a 15-minute shortfall instead of scheduling it after the deadline. The demo also shows the same work scheduled early. It never opens your personal database.
 
 A sample day from the demo:
 
@@ -42,6 +42,24 @@ python planner.py schedule --today 2027-01-09 --days 14 --capacity 90 --weekday 
 ```
 
 Weekday settings are per command, not stored in the database; week names are case-insensitive three-letter English abbreviations. Supply a setting only once per weekday.
+
+### Start early or work closer to deadlines
+
+The default `--strategy late` leaves early days free when possible. Choose `--strategy early` to fill available days from today, leaving later space for review. Both strategies prioritize earlier deadlines, preserve capacity limits and report work that cannot fit. Neither creates calendar appointments or reserves time automatically.
+
+```bash
+python planner.py schedule --today 2027-01-09 --days 2 --strategy early
+python planner.py schedule --today 2027-01-09 --days 2 --strategy early --csv > study-plan.csv
+```
+
+Open the CSV in a spreadsheet to filter or sort your proposed study blocks. It has four row types in the `status` column:
+
+- `capacity`: one row for each day, including empty or blocked days; `capacity_minutes` is the daily limit.
+- `scheduled`: a suggested block on a particular day; `minutes` is the allocated time.
+- `unscheduled`: minutes that could not fit before a task's deadline, without a planned day.
+- `overdue`: the full estimate for an unfinished task that was already overdue, without a planned day.
+
+Task minutes are counted once per block or remainder (capacity rows do not repeat them). Course and title cells beginning with spreadsheet formula markers are prefixed with an apostrophe. Keep exports private; they contain your task names. The shell controls overwriting when redirecting CSV output. These reports do not modify your database.
 
 ```bash
 python planner.py list --course OS
