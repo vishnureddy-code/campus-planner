@@ -156,14 +156,17 @@ def read_window_tasks(path, end):
         ).fetchall()
 
 
-def schedule(tasks, today, days, capacity, overrides=None, weekdays=None):
+def schedule(tasks, today, days, capacity, overrides=None, weekdays=None, strategy='late'):
     """Suggest work within capacity and on or before each deadline.
 
-    Earlier deadlines get priority; ties use task ID. Assigning minutes as
-    late as possible keeps earlier days free when a deadline can still be met.
+    Earlier deadlines get priority; ties use task ID. The default fills
+    later days first; the early strategy fills earlier days first to leave
+    more time for revision before a deadline.
     Date-specific capacity overrides take precedence over weekday settings,
     which take precedence over the default daily capacity. No database changes.
     """
+    if strategy not in ("late", "early"):
+        raise ValueError("strategy must be late or early")
     if days < 1 or capacity < 0:
         raise ValueError("use at least one day and non-negative capacity")
     if days - 1 > (date.max - today).days:
@@ -191,7 +194,9 @@ def schedule(tasks, today, days, capacity, overrides=None, weekdays=None):
         if due > dates[-1]:
             continue
         left = task["minutes"]
-        for i in range((due - today).days, -1, -1):
+        last = (due - today).days
+        indices = range(last + 1) if strategy == "early" else range(last, -1, -1)
+        for i in indices:
             if not left:
                 break
             amount = min(left, remaining[i])
@@ -227,8 +232,8 @@ def weekday_override(value):
     return WEEKDAYS.index(name.lower()), minutes_available(minutes)
 
 
-def show_schedule(tasks, today, days, capacity, overrides=None, weekdays=None):
-    overdue, buckets, unplaced = schedule(tasks, today, days, capacity, overrides, weekdays)
+def show_schedule(tasks, today, days, capacity, overrides=None, weekdays=None, strategy="late"):
+    overdue, buckets, unplaced = schedule(tasks, today, days, capacity, overrides, weekdays, strategy)
     if overdue:
         print(f"Already overdue ({len(overdue)}):")
         for task in overdue:
@@ -246,6 +251,30 @@ def show_schedule(tasks, today, days, capacity, overrides=None, weekdays=None):
         print("No capacity shortfall for open deadlines in this window.")
 
 
+def export_schedule_csv(overdue, buckets, unplaced, output):
+    """Export a schedule, including free/blocked days and unscheduled work.
+
+    Capacity appears once per day in its own row. Task minutes appear only in
+    allocation, overdue, or shortfall rows so totals are not counted twice.
+    """
+    writer = csv.writer(output)
+    writer.writerow(("status", "day", "capacity_minutes", "task_id", "course",
+                     "title", "due", "minutes"))
+
+    def task_row(status, task, minutes, day=""):
+        writer.writerow((status, day, "", task["id"], csv_cell(task["course"]),
+                         csv_cell(task["title"]), task["due"], minutes))
+
+    for day, capacity, work in buckets:
+        writer.writerow(("capacity", day.isoformat(), capacity, "", "", "", "", ""))
+        for task, minutes in work:
+            task_row("scheduled", task, minutes, day.isoformat())
+    for task, minutes in unplaced:
+        task_row("unscheduled", task, minutes)
+    for task in overdue:
+        task_row("overdue", task, task["minutes"])
+
+
 def demo():
     """Run a fictional example; never read or write the user's database."""
     with closing(open_db(":memory:")) as db:
@@ -257,6 +286,8 @@ def demo():
         show_summary(tasks, start, start + timedelta(days=1))
         print("\nWith time on both days:")
         show_schedule(tasks, start, 2, 120)
+        print("\nStart early, with time on both days:")
+        show_schedule(tasks, start, 2, 120, strategy="early")
         print("\nWith Jan 9 blocked:")
         show_schedule(tasks, start, 2, 120, {start: 0})
 
@@ -333,6 +364,9 @@ def parser():
                        metavar="YYYY-MM-DD=MINUTES", help="override one date's capacity; repeat as needed")
     study.add_argument("--weekday", action="append", type=weekday_override, default=[],
                        metavar="MON=MINUTES", help="set recurring weekday capacity; repeat as needed")
+    study.add_argument("--strategy", choices=("late", "early"), default="late",
+                       help="fill days closer to deadlines (late) or start early")
+    study.add_argument("--csv", action="store_true", help="write the schedule as CSV to standard output")
     commands.add_parser("demo", help="try a fictional scenario without opening your database")
     commands.add_parser("export", help="write all tasks as CSV to standard output")
     backup = commands.add_parser("backup", help="save a separate SQLite snapshot")
@@ -375,8 +409,13 @@ def main(argv=None):
             return 0
         if args.command == "schedule":
             end = args.today + timedelta(days=args.days - 1)
-            show_schedule(read_window_tasks(args.db, end), args.today, args.days,
-                          args.capacity, overrides, weekdays)
+            tasks = read_window_tasks(args.db, end)
+            if args.csv:
+                export_schedule_csv(*schedule(tasks, args.today, args.days, args.capacity,
+                                              overrides, weekdays, args.strategy), sys.stdout)
+            else:
+                show_schedule(tasks, args.today, args.days, args.capacity,
+                              overrides, weekdays, args.strategy)
             return 0
         with closing(open_db(args.db)) as db:
             if args.command == "add":
